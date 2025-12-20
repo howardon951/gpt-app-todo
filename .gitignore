@@ -10,6 +10,10 @@ node_modules/
 logs/
 *.log
 npm-debug.log*
+pnpm-debug.log*
+
+# pnpm
+.pnpm-store/
 
 # OS files
 .DS_Store
