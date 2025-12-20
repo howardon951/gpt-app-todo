@@ -180,45 +180,41 @@
         render();
       };
 
+      const callTodoTool = async (name, payload) => {
+        if (window.openai?.callTool) {
+          const response = await window.openai.callTool(name, payload);
+          updateFromResponse(response);
+          return;
+        }
+
+        mutateTasksLocally(name, payload);
+      };
+
       formEl.addEventListener("submit", async (event) => {
         event.preventDefault();
         const title = inputEl.value.trim();
         if (!title) return;
+        await callTodoTool("add_todo", { title });
         inputEl.value = "";
-
-        // 不做樂觀更新，等伺服器回傳後再更新
-        // 因為 ChatGPT 會透過 set_globals 事件自動更新
-        try {
-          await window.openai?.actions?.invokeTool?.("add_todo", { title });
-          // 伺服器回傳後，ChatGPT 會觸發 openai:set_globals 事件更新 UI
-        } catch (error) {
-          console.error("Failed to add todo:", error);
-        }
       });
 
       listEl.addEventListener("change", async (event) => {
         const checkbox = event.target;
-        if (checkbox.type !== "checkbox") return;
-
-        const li = checkbox.closest("li");
-        const id = li?.dataset?.id;
+        if (!checkbox.matches('input[type="checkbox"]')) return;
+        const id = checkbox.closest("li")?.dataset.id;
         if (!id) return;
 
-        const completed = checkbox.checked;
-
-        // 樂觀更新 checkbox 狀態（視覺回饋）
-        mutateTasksLocally("set_completed", { id, completed });
-
-        try {
-          if (completed) {
-            await window.openai?.actions?.invokeTool?.("complete_todo", { id });
-            // ChatGPT 會透過 openai:set_globals 事件自動更新
+        if (!checkbox.checked) {
+          if (window.openai?.callTool) {
+            checkbox.checked = true;
+            return;
           }
-        } catch (error) {
-          console.error("Failed to complete todo:", error);
-          // 失敗時還原狀態
-          mutateTasksLocally("set_completed", { id, completed: !completed });
+
+          mutateTasksLocally("set_completed", { id, completed: false });
+          return;
         }
+
+        await callTodoTool("complete_todo", { id });
       });
 
       render();
