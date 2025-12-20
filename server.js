@@ -1,5 +1,7 @@
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { createHash } from "node:crypto";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { z } from "zod";
@@ -17,10 +19,43 @@ const completeTodoInputSchema = {
 let todos = [];
 let nextId = 1;
 
+// Store per-request context (session id) across async tool handlers.
+const requestContext = new AsyncLocalStorage();
+// Dedupe retries within a short window to avoid duplicate tool side effects.
+const TOOL_DEDUPE_TTL_MS = 3000;
+// Cache recent tool results to make retries idempotent.
+const recentToolCalls = new Map();
+
 const replyWithTodos = (message) => ({
   content: message ? [{ type: "text", text: message }] : [],
   structuredContent: { tasks: todos },
 });
+
+const getDedupeKey = (toolName, args) => {
+  // Use session id + tool args to identify retries of the same call.
+  const sessionId = requestContext.getStore()?.sessionId ?? "no-session";
+  const payload = JSON.stringify(args ?? {});
+  const hash = createHash("sha256")
+    .update(`${toolName}|${sessionId}|${payload}`)
+    .digest("hex");
+  return `${toolName}:${hash}`;
+};
+
+const getCachedResult = (key) => {
+  // Drop expired entries and return cached result if still valid.
+  const entry = recentToolCalls.get(key);
+  if (!entry) return null;
+  if (entry.expiresAt < Date.now()) {
+    recentToolCalls.delete(key);
+    return null;
+  }
+  return entry.result;
+};
+
+const setCachedResult = (key, result) => {
+  // Store a short-lived result for deduping retried calls.
+  recentToolCalls.set(key, { result, expiresAt: Date.now() + TOOL_DEDUPE_TTL_MS });
+};
 
 function createTodoServer() {
   const server = new McpServer({ name: "todo-app", version: "0.1.0" });
@@ -54,11 +89,25 @@ function createTodoServer() {
       },
     },
     async (args) => {
+      console.log("add_todo called", { args });
+      const dedupeKey = getDedupeKey("add_todo", args);
+      const cached = getCachedResult(dedupeKey);
+      if (cached) {
+        console.log("add_todo deduped", { dedupeKey });
+        return cached;
+      }
       const title = args?.title?.trim?.() ?? "";
-      if (!title) return replyWithTodos("Missing title.");
+      if (!title) {
+        const result = replyWithTodos("Missing title.");
+        setCachedResult(dedupeKey, result);
+        return result;
+      }
       const todo = { id: `todo-${nextId++}`, title, completed: false };
       todos = [...todos, todo];
-      return replyWithTodos(`Added "${todo.title}".`);
+      console.log("add_todo stored", { todo, count: todos.length });
+      const result = replyWithTodos(`Added "${todo.title}".`);
+      setCachedResult(dedupeKey, result);
+      return result;
     }
   );
 
@@ -75,6 +124,7 @@ function createTodoServer() {
       },
     },
     async (args) => {
+      console.log("complete_todo called", { args });
       const id = args?.id;
       if (!id) return replyWithTodos("Missing todo id.");
       const todo = todos.find((task) => task.id === id);
@@ -85,6 +135,7 @@ function createTodoServer() {
       todos = todos.map((task) =>
         task.id === id ? { ...task, completed: true } : task
       );
+      console.log("complete_todo stored", { id, count: todos.length });
 
       return replyWithTodos(`Completed "${todo.title}".`);
     }
@@ -122,6 +173,12 @@ const httpServer = createServer(async (req, res) => {
 
   const MCP_METHODS = new Set(["POST", "GET", "DELETE"]);
   if (url.pathname === MCP_PATH && req.method && MCP_METHODS.has(req.method)) {
+    const sessionId = req.headers["mcp-session-id"] ?? "no-session";
+    console.log("MCP request", {
+      method: req.method,
+      path: url.pathname,
+      sessionId,
+    });
     res.setHeader("Access-Control-Allow-Origin", "*");
     res.setHeader("Access-Control-Expose-Headers", "Mcp-Session-Id");
 
@@ -137,8 +194,10 @@ const httpServer = createServer(async (req, res) => {
     });
 
     try {
-      await server.connect(transport);
-      await transport.handleRequest(req, res);
+      await requestContext.run({ sessionId }, async () => {
+        await server.connect(transport);
+        await transport.handleRequest(req, res);
+      });
     } catch (error) {
       console.error("Error handling MCP request:", error);
       if (!res.headersSent) {

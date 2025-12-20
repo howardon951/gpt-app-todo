@@ -138,6 +138,7 @@
       };
 
       const updateFromResponse = (response) => {
+        console.log("tool response", response);
         if (response?.structuredContent?.tasks) {
           tasks = response.structuredContent.tasks;
           render();
@@ -145,6 +146,7 @@
       };
 
       const handleSetGlobals = (event) => {
+        console.log("openai:set_globals", event.detail?.globals);
         const globals = event.detail?.globals;
         if (!globals?.toolOutput?.tasks) return;
         tasks = globals.toolOutput.tasks;
@@ -181,8 +183,10 @@
       };
 
       const callTodoTool = async (name, payload) => {
+        console.log("callTool start", { name, payload });
         if (window.openai?.callTool) {
           const response = await window.openai.callTool(name, payload);
+          console.log("callTool done", { name });
           updateFromResponse(response);
           return;
         }
@@ -194,6 +198,7 @@
         event.preventDefault();
         const title = inputEl.value.trim();
         if (!title) return;
+        console.log("submit add_todo", { title });
         await callTodoTool("add_todo", { title });
         inputEl.value = "";
       });
