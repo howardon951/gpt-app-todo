@@ -1,5 +1,7 @@
+import "dotenv/config";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import { createClient } from "@supabase/supabase-js";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { z } from "zod";
@@ -24,15 +26,51 @@ const completeTodoInputSchema = {
     .describe("The unique identifier of the todo item to mark as complete"),
 };
 
-// 儲存 todos 的狀態（記憶體中）
-let todos = [];
-let nextId = 1;
+// Supabase client（全域清單）
+const supabaseUrl = process.env.SUPABASE_URL ?? "";
+const supabaseKey = process.env.SUPABASE_PUBLISHABLE_KEY ?? "";
+if (!supabaseUrl || !supabaseKey) {
+  throw new Error(
+    "Missing SUPABASE_URL or SUPABASE_PUBLISHABLE_KEY environment variables."
+  );
+}
+const supabase = createClient(supabaseUrl, supabaseKey);
 
 // 回覆 todos 的輔助函式
-const replyWithTodos = (message) => ({
+const replyWithTodos = (tasks, message) => ({
   content: message ? [{ type: "text", text: message }] : [],
-  structuredContent: { tasks: todos },
+  structuredContent: { tasks },
 });
+
+async function fetchTodos() {
+  const { data, error } = await supabase
+    .from("todos")
+    .select("id, title, completed, created_at, updated_at")
+    .order("created_at", { ascending: true });
+  if (error) throw error;
+  return data ?? [];
+}
+
+async function insertTodo(title) {
+  const { data, error } = await supabase
+    .from("todos")
+    .insert({ title })
+    .select("id, title, completed, created_at, updated_at")
+    .single();
+  if (error) throw error;
+  return data;
+}
+
+async function markTodoComplete(id) {
+  const { data, error } = await supabase
+    .from("todos")
+    .update({ completed: true, updated_at: new Date().toISOString() })
+    .eq("id", id)
+    .select("id, title, completed, created_at, updated_at")
+    .single();
+  if (error) throw error;
+  return data;
+}
 
 // 建立 MCP Server 的工廠函式
 function createTodoServer() {
@@ -77,10 +115,15 @@ Do NOT use for: calendar events with specific times, alarms, project management 
     },
     async (args) => {
       const title = args?.title?.trim?.() ?? "";
-      if (!title) return replyWithTodos("Missing title.");
-      const todo = { id: `todo-${nextId++}`, title, completed: false };
-      todos = [...todos, todo];
-      return replyWithTodos(`Added "${todo.title}".`);
+      if (!title) return replyWithTodos([], "Missing title.");
+      try {
+        const todo = await insertTodo(title);
+        const tasks = await fetchTodos();
+        return replyWithTodos(tasks, `Added "${todo.title}".`);
+      } catch (error) {
+        console.error("Error adding todo:", error);
+        return replyWithTodos([], "Failed to add todo.");
+      }
     }
   );
 
@@ -106,17 +149,19 @@ Examples: "mark buy milk as done", "I finished the report", "complete my first t
     },
     async (args) => {
       const id = args?.id;
-      if (!id) return replyWithTodos("Missing todo id.");
-      const todo = todos.find((task) => task.id === id);
-      if (!todo) {
-        return replyWithTodos(`Todo ${id} was not found.`);
+      if (!id) return replyWithTodos([], "Missing todo id.");
+      try {
+        const todo = await markTodoComplete(id);
+        const tasks = await fetchTodos();
+        return replyWithTodos(tasks, `Completed "${todo.title}".`);
+      } catch (error) {
+        const message =
+          error?.code === "PGRST116"
+            ? `Todo ${id} was not found.`
+            : "Failed to complete todo.";
+        console.error("Error completing todo:", error);
+        return replyWithTodos([], message);
       }
-
-      todos = todos.map((task) =>
-        task.id === id ? { ...task, completed: true } : task
-      );
-
-      return replyWithTodos(`Completed "${todo.title}".`);
     }
   );
 
@@ -141,14 +186,21 @@ Do NOT use for: creating new tasks (use add_todo instead).`,
       },
     },
     async () => {
-      if (todos.length === 0) {
-        return replyWithTodos("Your todo list is empty.");
+      try {
+        const tasks = await fetchTodos();
+        if (tasks.length === 0) {
+          return replyWithTodos(tasks, "Your todo list is empty.");
+        }
+        const pending = tasks.filter((t) => !t.completed).length;
+        const completed = tasks.filter((t) => t.completed).length;
+        return replyWithTodos(
+          tasks,
+          `You have ${pending} pending and ${completed} completed tasks.`
+        );
+      } catch (error) {
+        console.error("Error listing todos:", error);
+        return replyWithTodos([], "Failed to load todos.");
       }
-      const pending = todos.filter((t) => !t.completed).length;
-      const completed = todos.filter((t) => t.completed).length;
-      return replyWithTodos(
-        `You have ${pending} pending and ${completed} completed tasks.`
-      );
     }
   );
 
