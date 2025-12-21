@@ -1,14 +1,4 @@
-import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
-
-// ============ Request Context ============
-const requestContext = new AsyncLocalStorage();
-
-export const getSessionId = () =>
-  requestContext.getStore()?.sessionId ?? "no-session";
-
-export const runWithSession = (sessionId, fn) =>
-  requestContext.run({ sessionId }, fn);
 
 // ============ Todo Store ============
 let todos = [];
@@ -20,7 +10,7 @@ export const todoStore = {
   add: (title) => {
     const todo = { id: `todo-${nextId++}`, title, completed: false };
     todos = [...todos, todo];
-    console.log("Store: Todo added", { todo, count: todos.length });
+    console.log(`Todo added: "${title}" (total: ${todos.length})`);
     return todo;
   },
 
@@ -30,13 +20,13 @@ export const todoStore = {
     const todo = todos.find((t) => t.id === id);
     if (!todo) return null;
     todos = todos.map((t) => (t.id === id ? { ...t, completed: true } : t));
-    console.log("Todo completed", { id, count: todos.length });
+    console.log(`Todo completed: "${todo.title}"`);
     return todo;
   },
 };
 
-// ============ Response Helper ============
-export const createResponse = (message) => ({
+// ============ Tool Result Helper ============
+export const createToolResult = (message) => ({
   content: message ? [{ type: "text", text: message }] : [],
   structuredContent: { tasks: todoStore.getAll() },
 });
@@ -45,20 +35,20 @@ export const createResponse = (message) => ({
 const DEDUPE_TTL_MS = 3000;
 const recentCalls = new Map();
 
-const makeKey = (toolName, args) => {
+const makeDedupeKey = (toolName, args) => {
   const payload = JSON.stringify(args ?? {});
   const hash = createHash("sha256")
-    .update(`${toolName}|${getSessionId()}|${payload}`)
+    .update(`${toolName}|${payload}`)
     .digest("hex");
   return `${toolName}:${hash}`;
 };
 
 export const withDedupe = (toolName, handler) => async (args) => {
-  const key = makeKey(toolName, args);
+  const key = makeDedupeKey(toolName, args);
   const cached = recentCalls.get(key);
 
   if (cached && cached.expiresAt > Date.now()) {
-    console.log(`${toolName} deduped`);
+    console.log(`${toolName} deduped (cached result returned)`);
     return cached.result;
   }
 
@@ -66,4 +56,3 @@ export const withDedupe = (toolName, handler) => async (args) => {
   recentCalls.set(key, { result, expiresAt: Date.now() + DEDUPE_TTL_MS });
   return result;
 };
-
