@@ -1,6 +1,11 @@
+// @ts-check
 import { createHash } from "node:crypto";
 
+/** @typedef {import("../../shared/types").Todo} Todo */
+/** @typedef {import("../../shared/types").ToolOutput} ToolOutput */
+
 // ============ Todo Store ============
+/** @type {Todo[]} */
 let todos = [];
 let nextId = 1;
 
@@ -26,10 +31,14 @@ export const todoStore = {
 };
 
 // ============ Tool Result Helper ============
-export const createToolResult = (message) => ({
-  content: message ? [{ type: "text", text: message }] : [],
-  structuredContent: { tasks: todoStore.getAll() },
-});
+export const createToolResult = (message) => {
+  /** @type {ToolOutput} */
+  const structuredContent = { tasks: todoStore.getAll() };
+  return {
+    content: message ? [{ type: "text", text: message }] : [],
+    structuredContent,
+  };
+};
 
 // ============ Dedupe Middleware ============
 const DEDUPE_TTL_MS = 3000;

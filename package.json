@@ -3,13 +3,19 @@
   "version": "1.0.0",
   "description": "OpenAI Apps SDK Quickstart - Todo List App",
   "type": "module",
-  "main": "server.js",
+  "main": "apps/server/server.js",
   "scripts": {
-    "start": "node server.js",
-    "dev": "node --watch server.js"
+    "dev": "node --watch apps/server/server.js",
+    "dev:widget": "pnpm --dir apps/widget dev",
+    "dev:all": "node scripts/dev-all.js",
+    "build:widget": "pnpm --dir apps/widget build:widget",
+    "start": "node apps/server/server.js"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.20.2",
     "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@types/node": "^25.0.3"
   }
 }

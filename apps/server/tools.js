@@ -1,8 +1,21 @@
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import path from "node:path";
 import { z } from "zod";
 import { createToolResult, todoStore, withDedupe } from "./store.js";
 
-const todoHtml = readFileSync("public/todo-widget.html", "utf8");
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const widgetHtmlPath = path.resolve(__dirname, "../widget/dist/widget.html");
+
+let widgetHtml = "";
+try {
+  widgetHtml = readFileSync(widgetHtmlPath, "utf8");
+} catch (error) {
+  throw new Error(
+    "Missing apps/widget/dist/widget.html. Run `pnpm run build:widget` first."
+  );
+}
+const todoHtml = widgetHtml;
 
 // Register resources
 export const registerResources = (server) => {
