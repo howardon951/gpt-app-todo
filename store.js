@@ -1,37 +1,129 @@
+import { createClient } from "@supabase/supabase-js";
 import { createHash } from "node:crypto";
 
-// ============ Todo Store ============
-let todos = [];
-let nextId = 1;
+const supabaseUrl = process.env.SUPABASE_URL ?? "";
+const supabaseKey = process.env.SUPABASE_SECRET_KEY ?? "";
 
-export const todoStore = {
-  getAll: () => todos,
+const ensureSupabaseConfig = () => {
+  if (!supabaseUrl || !supabaseKey) {
+    throw new Error("Missing SUPABASE_URL or SUPABASE_SECRET_KEY");
+  }
+};
 
-  add: (title) => {
-    const todo = { id: `todo-${nextId++}`, title, completed: false };
-    todos = [...todos, todo];
-    console.log(`Todo added: "${title}" (total: ${todos.length})`);
-    return todo;
+const supabase = (() => {
+  ensureSupabaseConfig();
+  return createClient(supabaseUrl, supabaseKey, {
+    auth: { persistSession: false },
+  });
+})();
+
+const requireConversationOwner = async (conversationId, userId) => {
+  const { data, error } = await supabase
+    .from("conversations")
+    .select("id,user_id")
+    .eq("id", conversationId)
+    .eq("user_id", userId)
+    .maybeSingle();
+
+  if (error) throw error;
+  if (!data) throw new Error("Conversation not found or access denied");
+  return data;
+};
+
+export const supabaseStore = {
+  createConversation: async ({ userId, title }) => {
+    const { data, error } = await supabase
+      .from("conversations")
+      .insert({ user_id: userId, title })
+      .select("*")
+      .single();
+
+    if (error) throw error;
+    return data;
   },
 
-  findById: (id) => todos.find((t) => t.id === id),
+  addMessage: async ({ conversationId, userId, role, content }) => {
+    await requireConversationOwner(conversationId, userId);
 
-  complete: (id) => {
-    const todo = todos.find((t) => t.id === id);
-    if (!todo) return null;
-    todos = todos.map((t) => (t.id === id ? { ...t, completed: true } : t));
-    console.log(`Todo completed: "${todo.title}"`);
-    return todo;
+    const { data, error } = await supabase
+      .from("messages")
+      .insert({
+        conversation_id: conversationId,
+        role,
+        content,
+      })
+      .select("*")
+      .single();
+
+    if (error) throw error;
+    return data;
+  },
+
+  listMessages: async ({ conversationId, userId, limit = 50 }) => {
+    await requireConversationOwner(conversationId, userId);
+
+    const { data, error } = await supabase
+      .from("messages")
+      .select("*")
+      .eq("conversation_id", conversationId)
+      .order("created_at", { ascending: true })
+      .limit(limit);
+
+    if (error) throw error;
+    return data ?? [];
+  },
+
+  insertPage: async ({ conversationId, userId, sourceUrl, html, summary }) => {
+    await requireConversationOwner(conversationId, userId);
+
+    const { data, error } = await supabase
+      .from("pages")
+      .insert({
+        conversation_id: conversationId,
+        user_id: userId,
+        source_url: sourceUrl,
+        html,
+        summary,
+      })
+      .select("*")
+      .single();
+
+    if (error) throw error;
+    return data;
+  },
+
+  listPages: async ({ conversationId, userId }) => {
+    await requireConversationOwner(conversationId, userId);
+
+    const { data, error } = await supabase
+      .from("pages")
+      .select("id,source_url,created_at")
+      .eq("conversation_id", conversationId)
+      .eq("user_id", userId)
+      .order("created_at", { ascending: false });
+
+    if (error) throw error;
+    return data ?? [];
+  },
+
+  getPage: async ({ pageId, userId }) => {
+    const { data, error } = await supabase
+      .from("pages")
+      .select("*")
+      .eq("id", pageId)
+      .eq("user_id", userId)
+      .single();
+
+    if (error) throw error;
+    return data;
   },
 };
 
-// ============ Tool Result Helper ============
-export const createToolResult = (message) => ({
+export const createToolResult = (message, structuredContent = {}) => ({
   content: message ? [{ type: "text", text: message }] : [],
-  structuredContent: { tasks: todoStore.getAll() },
+  structuredContent,
 });
 
-// ============ Dedupe Middleware ============
 const DEDUPE_TTL_MS = 3000;
 const recentCalls = new Map();
 
@@ -48,7 +140,6 @@ export const withDedupe = (toolName, handler) => async (args) => {
   const cached = recentCalls.get(key);
 
   if (cached && cached.expiresAt > Date.now()) {
-    console.log(`${toolName} deduped (cached result returned)`);
     return cached.result;
   }
 

@@ -1,3 +1,4 @@
+import "dotenv/config";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { createServer } from "node:http";
@@ -8,7 +9,7 @@ const MCP_PORT = Number(process.env.PORT ?? 8787);
 // Create an MCP server with implementation details
 const getServer = () => {
   const server = new McpServer(
-    { name: "todo-app", version: "1.0.0" },
+    { name: "marketing-page-mcp", version: "1.0.0" },
     { capabilities: {} }
   );
 
@@ -42,7 +43,9 @@ const httpServer = createServer(async (req, res) => {
 
   // Health check
   if (method === "GET" && pathname === "/") {
-    res.writeHead(200, { "content-type": "text/plain" }).end("Todo MCP Server");
+    res
+      .writeHead(200, { "content-type": "text/plain" })
+      .end("Marketing Page MCP Server");
     return;
   }
 
@@ -108,7 +111,9 @@ const httpServer = createServer(async (req, res) => {
 });
 
 httpServer.listen(MCP_PORT, () => {
-  console.log(`Todo MCP Server listening on http://localhost:${MCP_PORT}/mcp`);
+  console.log(
+    `Marketing Page MCP Server listening on http://localhost:${MCP_PORT}/mcp`
+  );
 });
 
 // Handle server shutdown
