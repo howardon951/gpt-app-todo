@@ -4,6 +4,37 @@
 
 ## MCP 工具契約（建議）
 
+### 0) login_flow
+Input
+```json
+{
+  "text": "小幫手，幫我做行銷頁",
+  "user_id": "uuid",
+  "conversation_id": "uuid (可選)"
+}
+```
+Output (未登入)
+```json
+{
+  "action": "login_required"
+}
+```
+Output (登入失敗)
+```json
+{
+  "action": "login_failed"
+}
+```
+Output (建立新對話)
+```json
+{
+  "action": "conversation_created",
+  "conversation": {
+    "id": "uuid"
+  }
+}
+```
+
 ### 1) create_conversation
 Input
 ```json

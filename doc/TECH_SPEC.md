@@ -20,6 +20,7 @@
 - Supabase：Auth + Database（Storage 可選）
 
 ## MCP 工具清單（建議）
+- `login_flow`：處理「小幫手」關鍵字觸發、登入檢查、建立對話
 - `create_conversation`：建立對話並回傳 id
 - `add_message`：新增訊息
 - `generate_page`：抓取網址內容、生成 HTML、寫入 pages
@@ -56,7 +57,8 @@
 ## 環境變數（MCP Server）
 - `SUPABASE_URL`
 - `SUPABASE_SECRET_KEY`
-- `LLM_API_KEY`（若 MCP 端呼叫模型供應商）
+- `OPENAI_API_KEY`
+- `OPENAI_MODEL`（可選）
 - `MCP_PORT`（可選，預設 8787）
 
 ## RLS 建議
@@ -73,6 +75,16 @@
 6. 驗證/消毒輸出（無 JS、白名單標籤）
 7. 新增 pages 紀錄
 8. 回傳分享網址 `/p/{page_id}`
+
+## 關鍵字觸發流程（小幫手）
+1. 前端偵測輸入是否包含「小幫手」
+2. 呼叫 MCP `login_flow`，帶入 text、user_id、conversation_id（若有）
+3. 若未登入：回傳 `login_required`
+4. 若 user_id 無效：回傳 `login_failed`
+5. 若未有對話：建立對話並回傳 conversation_id
+6. 後續訊息改用 `add_message` / `generate_page`
+
+> `login_flow` 會使用 Supabase Auth Admin API 驗證 user_id 是否存在。
 
 ## 固定模板（範例）
 - Hero：商品名稱 + 短 slogan

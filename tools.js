@@ -202,6 +202,70 @@ export const registerResources = () => {};
 
 export const registerTools = (server) => {
   server.registerTool(
+    "login_flow",
+    {
+      title: "Login Flow",
+      description:
+        "Handle the keyword trigger flow for starting a conversation and checking login.",
+      inputSchema: {
+        text: z.string().min(1).describe("User input text"),
+        user_id: z.string().uuid().describe("User ID (from auth)"),
+        conversation_id: z.string().optional().describe("Conversation ID"),
+      },
+    },
+    withDedupe("login_flow", async ({ text, user_id, conversation_id }) => {
+      if (!text.includes("小幫手")) {
+        return createToolResult("No assistant trigger.", {
+          action: "noop",
+        });
+      }
+
+      if (!user_id) {
+        return createToolResult("請先登入後再使用小幫手。", {
+          action: "login_required",
+        });
+      }
+
+      let user = null;
+      try {
+        user = await supabaseStore.verifyUserId(user_id);
+      } catch (error) {
+        return createToolResult("登入失敗，請確認使用者。", {
+          action: "login_failed",
+        });
+      }
+
+      if (!user) {
+        return createToolResult("登入失敗，請確認使用者。", {
+          action: "login_failed",
+        });
+      }
+
+      if (!conversation_id) {
+        const conversation = await supabaseStore.createConversation({
+          userId: user_id,
+          title: "小幫手對話",
+        });
+
+        return createToolResult("已建立新的對話。", {
+          action: "conversation_created",
+          conversation,
+        });
+      }
+
+      const conversation = await supabaseStore.getConversation({
+        conversationId: conversation_id,
+        userId: user_id,
+      });
+
+      return createToolResult("對話已存在。", {
+        action: "conversation_ready",
+        conversation_id: conversation.id,
+      });
+    })
+  );
+
+  server.registerTool(
     "create_conversation",
     {
       title: "Create Conversation",

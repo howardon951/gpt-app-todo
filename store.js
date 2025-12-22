@@ -31,6 +31,25 @@ const requireConversationOwner = async (conversationId, userId) => {
 };
 
 export const supabaseStore = {
+  verifyUserId: async (userId) => {
+    const { data, error } = await supabase.auth.admin.getUserById(userId);
+    if (error) throw error;
+    return data?.user ?? null;
+  },
+
+  getConversation: async ({ conversationId, userId }) => {
+    const { data, error } = await supabase
+      .from("conversations")
+      .select("*")
+      .eq("id", conversationId)
+      .eq("user_id", userId)
+      .maybeSingle();
+
+    if (error) throw error;
+    if (!data) throw new Error("Conversation not found or access denied");
+    return data;
+  },
+
   createConversation: async ({ userId, title }) => {
     const { data, error } = await supabase
       .from("conversations")
